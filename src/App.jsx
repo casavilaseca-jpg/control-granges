@@ -852,11 +852,29 @@ function PantallaTracabilitat({ data }) {
     mares:      (data.mares      || []).flatMap(g => g.lots.map(l => ({ ...l, fase: "mares",      granjaNom: g.nom }))),
   };
 
+  // Selecció i llinatge (avantpassats + descendents)
+  const [selId, setSelId] = useState(null);
+  const desmamats = data.desmamats || [];
+  const desmByLot = {}; desmamats.forEach(d => { if (d.lot_id) desmByLot[d.lot_id] = d.id; });
+  const parentOf = id => { const lot = lotById[id]; if (lot) { if (lot.parentLotId) return lot.parentLotId; if (desmByLot[id]) return desmByLot[id]; } return null; };
+  const childrenOf = id => { const kids = totsLots.filter(x => x.parentLotId === id).map(x => x.id); const d = desmamats.find(x => x.id === id); if (d && d.lot_id) kids.push(d.lot_id); return kids; };
+  const traça = new Set();
+  if (selId) {
+    traça.add(selId);
+    let cur = selId; while (true) { const p = parentOf(cur); if (!p || traça.has(p)) break; traça.add(p); cur = p; }
+    const stack = [selId]; while (stack.length) { const id = stack.pop(); childrenOf(id).forEach(k => { if (!traça.has(k)) { traça.add(k); stack.push(k); } }); }
+  }
+  const enTr = id => !selId || traça.has(id);   // ressaltat / normal
+  const opac = id => (selId && !traça.has(id)) ? 0.35 : 1;
+  const selNom = selId ? (lotById[selId]?.nom || (desmamats.find(d => d.id === selId)?.granja + " (desmamats)") || "") : "";
+
   return (
     <div style={{ flex: 1, overflowY: "auto", paddingBottom: 80 }}>
       <div style={{ padding: "12px 16px 8px" }}>
         <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 2 }}>Traçabilitat</div>
-        <div style={{ fontSize: 13, color: "#888", marginBottom: 12 }}>Flux dels lots per fase · desplaça horitzontalment</div>
+        {selId
+          ? <div style={{ fontSize: 13, color: "#0891b2", marginBottom: 12, fontWeight: 600, cursor: "pointer" }} onClick={() => setSelId(null)}>Traça de «{selNom}» ressaltada · toca aquí o el lot per treure-la ✕</div>
+          : <div style={{ fontSize: 13, color: "#888", marginBottom: 12 }}>Toca un lot per ressaltar tota la seva traça · desplaça horitzontalment</div>}
       </div>
       <div style={{ overflowX: "auto", paddingBottom: 12 }}>
         <div style={{ display: "flex", gap: 0, padding: "0 12px", minWidth: "max-content", alignItems: "flex-start" }}>
@@ -880,7 +898,7 @@ function PantallaTracabilitat({ data }) {
                     const tG = garArr.reduce((s, g) => s + (g || 0), 0);
                     const tT = garArr.filter(g => g > 0).length;
                     return (
-                      <div key={d.id} style={{ background: "#fff", borderRadius: 12, padding: "10px 12px", marginBottom: 8, border: `1.5px solid ${info.color}33`, boxShadow: "var(--shadow-sm)" }}>
+                      <div key={d.id} onClick={() => setSelId(selId === d.id ? null : d.id)} style={{ background: enTr(d.id) && selId ? info.bgLight : "#fff", borderRadius: 12, padding: "10px 12px", marginBottom: 8, border: `${enTr(d.id) && selId ? 2 : 1.5}px solid ${enTr(d.id) && selId ? info.color : info.color + "33"}`, boxShadow: "var(--shadow-sm)", opacity: opac(d.id), cursor: "pointer" }}>
                         <div style={{ fontSize: 12, fontWeight: 700, color: info.colorDark, marginBottom: 2 }}>{d.granja}</div>
                         <div style={{ fontSize: 10, color: "#aaa", marginBottom: 4 }}>{d.data}</div>
                         <div style={{ fontSize: 11, color: "#555" }}>{tT} truges · {tG} garrins</div>
@@ -893,8 +911,9 @@ function PantallaTracabilitat({ data }) {
                     const fills = totsLots.filter(x => x.parentLotId === l.id);
                     const b = bdg(l.estat);
                     const faseFill = fills[0] ? FASES[fills[0].fase] : null;
+                    const hi = enTr(l.id) && selId;
                     return (
-                      <div key={l.id} style={{ background: "#fff", borderRadius: 12, padding: "10px 12px", marginBottom: 8, border: `1.5px solid ${l.estat === "obert" ? info.color + "55" : "#e2e8f0"}`, boxShadow: "var(--shadow-sm)" }}>
+                      <div key={l.id} onClick={() => setSelId(selId === l.id ? null : l.id)} style={{ background: hi ? info.bgLight : "#fff", borderRadius: 12, padding: "10px 12px", marginBottom: 8, border: `${hi ? 2 : 1.5}px solid ${hi ? info.color : (l.estat === "obert" ? info.color + "55" : "#e2e8f0")}`, boxShadow: hi ? `0 0 0 2px ${info.color}22` : "var(--shadow-sm)", opacity: opac(l.id), cursor: "pointer" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 3 }}>
                           <div style={{ fontSize: 12, fontWeight: 700, color: info.colorDark, wordBreak: "break-all", flex: 1 }}>{l.nom}</div>
                           <span style={{ fontSize: 9, background: b.bg, color: b.color, borderRadius: 4, padding: "1px 5px", flexShrink: 0, marginLeft: 4 }}>{b.text}</span>
