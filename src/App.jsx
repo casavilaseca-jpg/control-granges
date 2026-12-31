@@ -415,15 +415,15 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
   const METRIQUES = [
     { key: "escorxadorPorcs", label: "🥓 Porcs a escorxador", color: "#E24B4A", fases: ["transicio", "preengreix", "engreix"], font: "sortides", filtra: s => s.tipusDesti === "escorxador" },
     { key: "truges",          label: "🐖 Truges a escorxador", color: "#8b5cf6", fases: ["mares"],                              font: "sortides", filtra: s => s.tipusDesti === "escorxador" },
-    { key: "reposicio",       label: "♻️ Reposició (a mares)",  color: "#0ea5e9", fases: ["transicio", "preengreix", "engreix"], font: "sortides", filtra: s => s.tipusDesti === "autoRep" },
-    { key: "baixes",          label: "💀 Baixes",               color: "#64748b", fases: ["transicio", "preengreix", "engreix", "mares"], font: "baixes", filtra: () => true },
+    { key: "reposicio",       label: "♻️ Reposició (a mares)",  color: "#0ea5e9", fases: ["mares"], font: "entrades", lotFiltra: l => /reposici/i.test(l.nom || "") },
+    { key: "baixes",          label: "💀 Baixes",               color: "#64748b", fases: ["transicio", "preengreix", "engreix", "mares"], font: "baixes" },
   ];
   const m = METRIQUES.find(x => x.key === metrica);
 
   const regs = [];
-  m.fases.forEach(f => (data[f] || []).forEach(g => g.lots.filter(ok).forEach(l => {
-    const arr = (m.font === "baixes" ? l.baixes : l.sortides) || [];
-    arr.filter(x => dins(x.data)).filter(m.filtra).forEach(x => regs.push({ data: x.data, caps: x.caps || 0, kg: x.pesKg || 0, grup: grupGranja(g.nom) }));
+  m.fases.forEach(f => (data[f] || []).forEach(g => g.lots.filter(ok).filter(l => m.lotFiltra ? m.lotFiltra(l) : true).forEach(l => {
+    const arr = (m.font === "baixes" ? l.baixes : m.font === "entrades" ? l.entrades : l.sortides) || [];
+    arr.filter(x => dins(x.data)).filter(x => m.filtra ? m.filtra(x) : true).forEach(x => regs.push({ data: x.data, caps: x.caps || 0, kg: x.pesKg || 0, grup: grupGranja(g.nom) }));
   })));
 
   const totCaps = regs.reduce((s, r) => s + r.caps, 0);
