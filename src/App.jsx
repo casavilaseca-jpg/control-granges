@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, Component } from "react";
+import { useState, useCallback, useEffect, useRef, Component } from "react";
 import * as XLSX from "xlsx";
 import { supabase, crearClientAlta } from "./supabase";
 
@@ -836,20 +836,20 @@ function PantallaLogin() {
 }
 
 // ── Traçabilitat ───────────────────────────────────────────────────────────
-function PantallaTracabilitat({ data }) {
+function PantallaTracabilitat({ data, onLotClick }) {
   const fasesOrdre = ["desmamats", "transicio", "preengreix", "engreix", "mares"];
 
   const totsLots = fasesOrdre.slice(1).flatMap(f =>
-    (data[f] || []).flatMap(g => g.lots.map(l => ({ ...l, fase: f, granjaNom: g.nom })))
+    (data[f] || []).flatMap(g => g.lots.map(l => ({ ...l, fase: f, granjaNom: g.nom, granjaId: g.id })))
   );
   const lotById = Object.fromEntries(totsLots.map(l => [l.id, l]));
 
   const lotsPerFase = {
     desmamats: (data.desmamats || []),
-    transicio:  (data.transicio  || []).flatMap(g => g.lots.map(l => ({ ...l, fase: "transicio",  granjaNom: g.nom }))),
-    preengreix: (data.preengreix || []).flatMap(g => g.lots.map(l => ({ ...l, fase: "preengreix", granjaNom: g.nom }))),
-    engreix:    (data.engreix    || []).flatMap(g => g.lots.map(l => ({ ...l, fase: "engreix",    granjaNom: g.nom }))),
-    mares:      (data.mares      || []).flatMap(g => g.lots.map(l => ({ ...l, fase: "mares",      granjaNom: g.nom }))),
+    transicio:  (data.transicio  || []).flatMap(g => g.lots.map(l => ({ ...l, fase: "transicio",  granjaNom: g.nom, granjaId: g.id }))),
+    preengreix: (data.preengreix || []).flatMap(g => g.lots.map(l => ({ ...l, fase: "preengreix", granjaNom: g.nom, granjaId: g.id }))),
+    engreix:    (data.engreix    || []).flatMap(g => g.lots.map(l => ({ ...l, fase: "engreix",    granjaNom: g.nom, granjaId: g.id }))),
+    mares:      (data.mares      || []).flatMap(g => g.lots.map(l => ({ ...l, fase: "mares",      granjaNom: g.nom, granjaId: g.id }))),
   };
 
   // Selecció i llinatge (avantpassats + descendents)
@@ -868,6 +868,25 @@ function PantallaTracabilitat({ data }) {
   const opac = id => (selId && !traça.has(id)) ? 0.35 : 1;
   const selNom = selId ? (lotById[selId]?.nom || (desmamats.find(d => d.id === selId)?.granja + " (desmamats)") || "") : "";
 
+  // Desplaçar la traça perquè es vegi sencera (del primer avantpassat ressaltat)
+  const scrollRef = useRef(null);
+  const primerTraçaRef = useRef(null);
+  useEffect(() => {
+    if (selId && primerTraçaRef.current) {
+      primerTraçaRef.current.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" });
+    }
+  }, [selId]);
+  // Índex de fase del primer element de la traça (per saber quina targeta és la d'ancoratge)
+  let faseAncora = null;
+  if (selId) {
+    for (const f of fasesOrdre) {
+      const arr = lotsPerFase[f];
+      if (arr.some(x => traça.has(x.id))) { faseAncora = f; break; }
+    }
+  }
+  const esAncora = (f, id) => selId && f === faseAncora && traça.has(id) &&
+    lotsPerFase[f].find(x => traça.has(x.id))?.id === id;
+
   return (
     <div style={{ flex: 1, overflowY: "auto", paddingBottom: 80 }}>
       <div style={{ padding: "12px 16px 8px" }}>
@@ -876,7 +895,7 @@ function PantallaTracabilitat({ data }) {
           ? <div style={{ fontSize: 13, color: "#0891b2", marginBottom: 12, fontWeight: 600, cursor: "pointer" }} onClick={() => setSelId(null)}>Traça de «{selNom}» ressaltada · toca aquí o el lot per treure-la ✕</div>
           : <div style={{ fontSize: 13, color: "#888", marginBottom: 12 }}>Toca un lot per ressaltar tota la seva traça · desplaça horitzontalment</div>}
       </div>
-      <div style={{ overflowX: "auto", paddingBottom: 12 }}>
+      <div ref={scrollRef} style={{ overflowX: "auto", paddingBottom: 12 }}>
         <div style={{ display: "flex", gap: 0, padding: "0 12px", minWidth: "max-content", alignItems: "flex-start" }}>
           {fasesOrdre.map((f, fi) => {
             const info = FASES[f];
@@ -898,7 +917,7 @@ function PantallaTracabilitat({ data }) {
                     const tG = garArr.reduce((s, g) => s + (g || 0), 0);
                     const tT = garArr.filter(g => g > 0).length;
                     return (
-                      <div key={d.id} onClick={() => setSelId(selId === d.id ? null : d.id)} style={{ background: enTr(d.id) && selId ? info.bgLight : "#fff", borderRadius: 12, padding: "10px 12px", marginBottom: 8, border: `${enTr(d.id) && selId ? 2 : 1.5}px solid ${enTr(d.id) && selId ? info.color : info.color + "33"}`, boxShadow: "var(--shadow-sm)", opacity: opac(d.id), cursor: "pointer" }}>
+                      <div key={d.id} ref={esAncora("desmamats", d.id) ? primerTraçaRef : null} onClick={() => setSelId(selId === d.id ? null : d.id)} style={{ background: enTr(d.id) && selId ? info.bgLight : "#fff", borderRadius: 12, padding: "10px 12px", marginBottom: 8, border: `${enTr(d.id) && selId ? 2 : 1.5}px solid ${enTr(d.id) && selId ? info.color : info.color + "33"}`, boxShadow: "var(--shadow-sm)", opacity: opac(d.id), cursor: "pointer" }}>
                         <div style={{ fontSize: 12, fontWeight: 700, color: info.colorDark, marginBottom: 2 }}>{d.granja}</div>
                         <div style={{ fontSize: 10, color: "#aaa", marginBottom: 4 }}>{d.data}</div>
                         <div style={{ fontSize: 11, color: "#555" }}>{tT} truges · {tG} garrins</div>
@@ -913,7 +932,7 @@ function PantallaTracabilitat({ data }) {
                     const faseFill = fills[0] ? FASES[fills[0].fase] : null;
                     const hi = enTr(l.id) && selId;
                     return (
-                      <div key={l.id} onClick={() => setSelId(selId === l.id ? null : l.id)} style={{ background: hi ? info.bgLight : "#fff", borderRadius: 12, padding: "10px 12px", marginBottom: 8, border: `${hi ? 2 : 1.5}px solid ${hi ? info.color : (l.estat === "obert" ? info.color + "55" : "#e2e8f0")}`, boxShadow: hi ? `0 0 0 2px ${info.color}22` : "var(--shadow-sm)", opacity: opac(l.id), cursor: "pointer" }}>
+                      <div key={l.id} ref={esAncora(f, l.id) ? primerTraçaRef : null} onClick={() => setSelId(selId === l.id ? null : l.id)} style={{ background: hi ? info.bgLight : "#fff", borderRadius: 12, padding: "10px 12px", marginBottom: 8, border: `${hi ? 2 : 1.5}px solid ${hi ? info.color : (l.estat === "obert" ? info.color + "55" : "#e2e8f0")}`, boxShadow: hi ? `0 0 0 2px ${info.color}22` : "var(--shadow-sm)", opacity: opac(l.id), cursor: "pointer" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 3 }}>
                           <div style={{ fontSize: 12, fontWeight: 700, color: info.colorDark, wordBreak: "break-all", flex: 1 }}>{l.nom}</div>
                           <span style={{ fontSize: 9, background: b.bg, color: b.color, borderRadius: 4, padding: "1px 5px", flexShrink: 0, marginLeft: 4 }}>{b.text}</span>
@@ -922,6 +941,9 @@ function PantallaTracabilitat({ data }) {
                         <div style={{ fontSize: 11, color: "#555" }}>{st.cap} caps · {st.tB} baixes</div>
                         {pare && <div style={{ fontSize: 10, color: "#aaa", marginTop: 4 }}>← {pare.nom}</div>}
                         {fills.length > 0 && <div style={{ fontSize: 10, color: faseFill?.color || "#888", marginTop: 2, fontWeight: 600 }}>→ {fills.map(c => c.nom).join(", ")}</div>}
+                        {selId === l.id && onLotClick && (
+                          <button onClick={e => { e.stopPropagation(); onLotClick(l.fase, l.granjaId, l.id); }} style={{ width: "100%", marginTop: 8, padding: "7px", border: `1.5px solid ${info.color}`, borderRadius: 9, background: "#fff", color: info.colorDark, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>Obrir fitxa →</button>
+                        )}
                       </div>
                     );
                   })}
@@ -2838,7 +2860,7 @@ function AppInterna() {
         {nav === "lots" && !lotId && fase === "desmamats" && <PantallaDesmamats registres={data.desmamats || []} grangesTransicio={data.transicio || []} onGuardar={handleGuardarDesmamats} onCrearLot={handleCrearLotFromDesmamats} toast={toast} explotacionsMares={(data.explotacions || []).filter(e => e.te_mares)} />}
         {nav === "lots" && lotId && fase !== "desmamats" && <LotDetall />}
         {nav === "exportacio" && <PantallaExportacio data={data} onLogout={() => supabase.auth.signOut()} />}
-        {nav === "tracabilitat" && <PantallaTracabilitat data={data} />}
+        {nav === "tracabilitat" && <PantallaTracabilitat data={data} onLotClick={(f, gid, lid) => { if (f) setFase(f); if (gid) { setGranjaId(gid); setLotId(lid || null); setTabLot("resum"); } setNav("lots"); }} />}
         {nav === "sip" && <PantallaSIP data={data} toast={toast} />}
         {nav === "config" && <PantallaConfig explotacions={data.explotacions || []} onSave={handleGuardarExplotacio} onDelete={handleEliminarExplotacio} onCrearUsuari={handleCrearUsuari} esAdmin={esAdmin} />}
       </div>
