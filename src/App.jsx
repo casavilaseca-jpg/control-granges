@@ -407,6 +407,7 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
   const [metrica, setMetrica] = useState("escorxadorPorcs");
   const [mesSel, setMesSel] = useState(null);
   const [periode, setPeriode] = useState("mes");
+  const [acumulat, setAcumulat] = useState(false);
   const ok = l => filtEstat === "tots" || (filtEstat === "obert" && l.estat === "obert") || (filtEstat === "tancat" && l.estat === "tancat");
   const dins = d => (!dataIni || (d && d >= dataIni)) && (!dataFi || (d && d <= dataFi));
   const grupGranja = nom => { const parts = String(nom || "").trim().split(/\s+/).filter(p => !/^gr\.?$/i.test(p)); return (parts[0] || nom || "").trim() || nom; };
@@ -455,6 +456,9 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
   const clausMes = presents.length ? seqPeriodes(primera, ultima) : [];
   const maxCaps = Math.max(1, ...clausMes.map(k => (mesos[k] || {}).caps || 0));
   const stepLbl = Math.max(1, Math.ceil(clausMes.length / 14));
+  // Acumulat (per veure pendents)
+  let acc = 0; const cum = clausMes.map(k => { acc += (mesos[k] || {}).caps || 0; return acc; });
+  const maxCum = Math.max(1, acc);
   const lblPeriode = { dia: "Per dia", setmana: "Per setmana", mes: "Per mes", any: "Per any" }[periode];
 
   const grups = {};
@@ -486,32 +490,75 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
         </div>
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em" }}>{lblPeriode} (caps)</div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em" }}>{lblPeriode}{acumulat ? " · acumulat" : ""} (caps)</div>
           <div style={{ display: "flex", gap: 4, background: "#eef2f7", borderRadius: 9, padding: 3 }}>
             {[["dia", "Dies"], ["setmana", "Setm."], ["mes", "Mesos"], ["any", "Anys"]].map(([k, lbl]) => (
               <button key={k} onClick={() => { setPeriode(k); setMesSel(null); }} style={{ border: "none", borderRadius: 7, padding: "5px 9px", background: periode === k ? "#fff" : "transparent", color: periode === k ? "#1D9E75" : "#64748b", fontSize: 11, fontWeight: periode === k ? 700 : 500, cursor: "pointer", boxShadow: periode === k ? "0 1px 2px rgba(0,0,0,0.1)" : "none" }}>{lbl}</button>
             ))}
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 150, overflowX: "auto", padding: "0 2px", marginBottom: 6 }}>
-          {clausMes.map((k, i) => {
-            const v = mesos[k] || { caps: 0, kg: 0 }; const h = Math.round((v.caps / maxCaps) * 110); const sel = mesSel === k;
-            const buit = v.caps === 0; const mostraLbl = sel || i % stepLbl === 0;
-            return (
-              <div key={k} onClick={() => { if (!buit) setMesSel(sel ? null : k); }} style={{ display: "flex", flexDirection: "column", alignItems: "center", cursor: buit ? "default" : "pointer", minWidth: 20, flexShrink: 0 }}>
-                <div style={{ fontSize: 10, fontWeight: 700, color: sel ? m.color : "#94a3b8", marginBottom: 3, height: 13 }}>{buit ? "" : v.caps}</div>
-                <div style={{ width: 18, height: buit ? 2 : Math.max(3, h), background: buit ? "#e2e8f0" : (sel ? m.color : m.color + "99"), borderRadius: "5px 5px 0 0" }} />
-                <div style={{ fontSize: 9, color: sel ? m.color : "#94a3b8", marginTop: 4, fontWeight: sel ? 700 : 400, height: 11, whiteSpace: "nowrap" }}>{mostraLbl ? fmtMes(k) : ""}</div>
-              </div>
-            );
+        <div style={{ display: "flex", gap: 4, background: "#eef2f7", borderRadius: 9, padding: 3, marginBottom: 10, width: "fit-content" }}>
+          {[["periode", "Per període"], ["acumulat", "Acumulat"]].map(([k, lbl]) => {
+            const act = (k === "acumulat") === acumulat;
+            return <button key={k} onClick={() => { setAcumulat(k === "acumulat"); setMesSel(null); }} style={{ border: "none", borderRadius: 7, padding: "5px 11px", background: act ? "#fff" : "transparent", color: act ? m.color : "#64748b", fontSize: 11, fontWeight: act ? 700 : 500, cursor: "pointer", boxShadow: act ? "0 1px 2px rgba(0,0,0,0.1)" : "none" }}>{lbl}</button>;
           })}
         </div>
 
-        {mesSel && mesos[mesSel] && (
-          <div style={{ background: `${m.color}12`, border: `1px solid ${m.color}44`, borderRadius: 10, padding: "9px 12px", marginBottom: 12, fontSize: 12, color: "#334155" }}>
-            <strong style={{ color: m.color }}>{fmtMes(mesSel)}</strong> · {mesos[mesSel].caps} caps · {Math.round(mesos[mesSel].kg).toLocaleString("ca-ES")} kg{mesos[mesSel].caps > 0 && mesos[mesSel].kg > 0 ? ` · ${(mesos[mesSel].kg / mesos[mesSel].caps).toFixed(1)} kg/cap` : ""}
+        {acumulat ? (() => {
+          const stepX = 26, padL = 14, padR = 14, padT = 14, padB = 22, H = 150;
+          const innerH = H - padT - padB, n = clausMes.length;
+          const W = Math.max(padL + padR, padL + padR + (n - 1) * stepX);
+          const X = i => padL + i * stepX;
+          const Y = val => padT + innerH * (1 - val / maxCum);
+          const baseY = padT + innerH;
+          const linePts = cum.map((val, i) => `${X(i)},${Y(val)}`).join(" ");
+          const area = n > 0 ? `M ${X(0)},${baseY} L ${cum.map((val, i) => `${X(i)},${Y(val)}`).join(" L ")} L ${X(n - 1)},${baseY} Z` : "";
+          return (
+            <div style={{ overflowX: "auto", marginBottom: 6 }}>
+              <svg width={W} height={H} style={{ display: "block" }}>
+                {area && <path d={area} fill={m.color + "1f"} />}
+                <polyline points={linePts} fill="none" stroke={m.color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+                {clausMes.map((k, i) => {
+                  const sel = mesSel === k;
+                  return (
+                    <g key={k}>
+                      {sel && <circle cx={X(i)} cy={Y(cum[i])} r="4.5" fill={m.color} />}
+                      <rect x={X(i) - stepX / 2} y={padT} width={stepX} height={innerH} fill="transparent" style={{ cursor: "pointer" }} onClick={() => setMesSel(sel ? null : k)} />
+                      {(i % stepLbl === 0 || sel) && <text x={X(i)} y={H - 6} textAnchor="middle" fontSize="9" fill={sel ? m.color : "#94a3b8"} fontWeight={sel ? 700 : 400}>{fmtMes(k)}</text>}
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+          );
+        })() : (
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 150, overflowX: "auto", padding: "0 2px", marginBottom: 6 }}>
+            {clausMes.map((k, i) => {
+              const v = mesos[k] || { caps: 0, kg: 0 }; const h = Math.round((v.caps / maxCaps) * 110); const sel = mesSel === k;
+              const buit = v.caps === 0; const mostraLbl = sel || i % stepLbl === 0;
+              return (
+                <div key={k} onClick={() => { if (!buit) setMesSel(sel ? null : k); }} style={{ display: "flex", flexDirection: "column", alignItems: "center", cursor: buit ? "default" : "pointer", minWidth: 20, flexShrink: 0 }}>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: sel ? m.color : "#94a3b8", marginBottom: 3, height: 13 }}>{buit ? "" : v.caps}</div>
+                  <div style={{ width: 18, height: buit ? 2 : Math.max(3, h), background: buit ? "#e2e8f0" : (sel ? m.color : m.color + "99"), borderRadius: "5px 5px 0 0" }} />
+                  <div style={{ fontSize: 9, color: sel ? m.color : "#94a3b8", marginTop: 4, fontWeight: sel ? 700 : 400, height: 11, whiteSpace: "nowrap" }}>{mostraLbl ? fmtMes(k) : ""}</div>
+                </div>
+              );
+            })}
           </div>
         )}
+
+        {mesSel && (() => {
+          const v = mesos[mesSel] || { caps: 0, kg: 0 };
+          const idx = clausMes.indexOf(mesSel);
+          return (
+            <div style={{ background: `${m.color}12`, border: `1px solid ${m.color}44`, borderRadius: 10, padding: "9px 12px", marginBottom: 12, fontSize: 12, color: "#334155" }}>
+              <strong style={{ color: m.color }}>{fmtMes(mesSel)}</strong>
+              {acumulat
+                ? <> · acumulat: {idx >= 0 ? cum[idx].toLocaleString("ca-ES") : 0} caps · aquest període: {v.caps} caps</>
+                : <> · {v.caps} caps · {Math.round(v.kg).toLocaleString("ca-ES")} kg{v.caps > 0 && v.kg > 0 ? ` · ${(v.kg / v.caps).toFixed(1)} kg/cap` : ""}</>}
+            </div>
+          );
+        })()}
 
         {clausGrup.length > 1 && (<>
           <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em", margin: "4px 0 8px" }}>Per granja</div>
