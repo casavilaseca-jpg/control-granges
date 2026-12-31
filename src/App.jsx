@@ -403,11 +403,109 @@ function downloadCsv(csv, nom) {
 }
 
 // ── Exportació ─────────────────────────────────────────────────────────────
+function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
+  const [metrica, setMetrica] = useState("escorxadorPorcs");
+  const [mesSel, setMesSel] = useState(null);
+  const ok = l => filtEstat === "tots" || (filtEstat === "obert" && l.estat === "obert") || (filtEstat === "tancat" && l.estat === "tancat");
+  const dins = d => (!dataIni || (d && d >= dataIni)) && (!dataFi || (d && d <= dataFi));
+  const grupGranja = nom => { const parts = String(nom || "").trim().split(/\s+/).filter(p => !/^gr\.?$/i.test(p)); return (parts[0] || nom || "").trim() || nom; };
+
+  const METRIQUES = [
+    { key: "escorxadorPorcs", label: "🥓 Porcs a escorxador", color: "#E24B4A", fases: ["transicio", "preengreix", "engreix"], font: "sortides", filtra: s => s.tipusDesti === "escorxador" },
+    { key: "truges",          label: "🐖 Truges a escorxador", color: "#8b5cf6", fases: ["mares"],                              font: "sortides", filtra: s => s.tipusDesti === "escorxador" },
+    { key: "reposicio",       label: "♻️ Reposició (a mares)",  color: "#0ea5e9", fases: ["transicio", "preengreix", "engreix"], font: "sortides", filtra: s => s.tipusDesti === "autoRep" },
+    { key: "baixes",          label: "💀 Baixes",               color: "#64748b", fases: ["transicio", "preengreix", "engreix", "mares"], font: "baixes", filtra: () => true },
+  ];
+  const m = METRIQUES.find(x => x.key === metrica);
+
+  const regs = [];
+  m.fases.forEach(f => (data[f] || []).forEach(g => g.lots.filter(ok).forEach(l => {
+    const arr = (m.font === "baixes" ? l.baixes : l.sortides) || [];
+    arr.filter(x => dins(x.data)).filter(m.filtra).forEach(x => regs.push({ data: x.data, caps: x.caps || 0, kg: x.pesKg || 0, grup: grupGranja(g.nom) }));
+  })));
+
+  const totCaps = regs.reduce((s, r) => s + r.caps, 0);
+  const totKg = regs.reduce((s, r) => s + r.kg, 0);
+  const pesMig = totCaps > 0 ? totKg / totCaps : 0;
+
+  const mesos = {};
+  regs.forEach(r => { const k = (r.data || "").slice(0, 7); if (!k) return; (mesos[k] = mesos[k] || { caps: 0, kg: 0 }); mesos[k].caps += r.caps; mesos[k].kg += r.kg; });
+  const clausMes = Object.keys(mesos).sort();
+  const maxCaps = Math.max(1, ...clausMes.map(k => mesos[k].caps));
+
+  const grups = {};
+  regs.forEach(r => { grups[r.grup] = grups[r.grup] || { caps: 0, kg: 0 }; grups[r.grup].caps += r.caps; grups[r.grup].kg += r.kg; });
+  const clausGrup = Object.keys(grups).sort((a, b) => grups[b].caps - grups[a].caps);
+
+  const fmtMes = k => { const [y, mo] = k.split("-"); return mo + "/" + y.slice(2); };
+  const kpi = (lbl, val, color) => (
+    <div style={{ flex: 1, background: "#0f172a", borderRadius: 12, padding: "11px 10px", textAlign: "center" }}>
+      <div style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", marginBottom: 4 }}>{lbl}</div>
+      <div style={{ fontSize: 17, fontWeight: 700, color: color || "#fff" }}>{val}</div>
+    </div>
+  );
+
+  return (
+    <div style={{ marginBottom: 20, background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 16, padding: "14px 12px" }}>
+      <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginBottom: 14 }}>
+        {METRIQUES.map(x => (
+          <button key={x.key} onClick={() => { setMetrica(x.key); setMesSel(null); }} style={{ border: `1.5px solid ${metrica === x.key ? x.color : "#e0e0e0"}`, borderRadius: 20, padding: "6px 12px", background: metrica === x.key ? `${x.color}18` : "#fff", color: metrica === x.key ? x.color : "#888", fontSize: 12, fontWeight: metrica === x.key ? 700 : 500, cursor: "pointer" }}>{x.label}</button>
+        ))}
+      </div>
+
+      {regs.length === 0 ? (
+        <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 13, padding: "24px 0" }}>Sense dades per aquesta mètrica{(dataIni || dataFi) ? " en aquest rang" : ""}.</div>
+      ) : (<>
+        <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+          {kpi("Caps", totCaps.toLocaleString("ca-ES"), m.color)}
+          {kpi(m.key === "baixes" ? "Kg (estimats)" : "Pes total (kg)", Math.round(totKg).toLocaleString("ca-ES"))}
+          {kpi("Pes mig", (pesMig > 0 ? pesMig.toFixed(1) : "—") + " kg")}
+        </div>
+
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8 }}>Per mes (caps)</div>
+        <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 150, overflowX: "auto", padding: "0 2px", marginBottom: 6 }}>
+          {clausMes.map(k => {
+            const v = mesos[k]; const h = Math.round((v.caps / maxCaps) * 110); const sel = mesSel === k;
+            return (
+              <div key={k} onClick={() => setMesSel(sel ? null : k)} style={{ display: "flex", flexDirection: "column", alignItems: "center", cursor: "pointer", minWidth: 34, flexShrink: 0 }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: sel ? m.color : "#94a3b8", marginBottom: 3 }}>{v.caps}</div>
+                <div style={{ width: 22, height: Math.max(3, h), background: sel ? m.color : m.color + "99", borderRadius: "5px 5px 0 0" }} />
+                <div style={{ fontSize: 9, color: sel ? m.color : "#94a3b8", marginTop: 4, fontWeight: sel ? 700 : 400 }}>{fmtMes(k)}</div>
+              </div>
+            );
+          })}
+        </div>
+
+        {mesSel && mesos[mesSel] && (
+          <div style={{ background: `${m.color}12`, border: `1px solid ${m.color}44`, borderRadius: 10, padding: "9px 12px", marginBottom: 12, fontSize: 12, color: "#334155" }}>
+            <strong style={{ color: m.color }}>{fmtMes(mesSel)}</strong> · {mesos[mesSel].caps} caps · {Math.round(mesos[mesSel].kg).toLocaleString("ca-ES")} kg{mesos[mesSel].caps > 0 && mesos[mesSel].kg > 0 ? ` · ${(mesos[mesSel].kg / mesos[mesSel].caps).toFixed(1)} kg/cap` : ""}
+          </div>
+        )}
+
+        {clausGrup.length > 1 && (<>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em", margin: "4px 0 8px" }}>Per granja</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {clausGrup.map(g => (
+              <div key={g} style={{ display: "flex", alignItems: "center", gap: 10, background: "#fff", border: "1px solid #eef2f7", borderRadius: 10, padding: "8px 12px" }}>
+                <div style={{ flex: 1, fontSize: 13, fontWeight: 600, color: "#334155" }}>{g}</div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: m.color }}>{grups[g].caps} caps</div>
+                <div style={{ fontSize: 11, color: "#94a3b8" }}>{Math.round(grups[g].kg).toLocaleString("ca-ES")} kg</div>
+              </div>
+            ))}
+          </div>
+        </>)}
+      </>)}
+      <div style={{ fontSize: 11, color: "#aaa", marginTop: 12 }}>Els gràfics fan servir el filtre d'estat i el rang de dates. La mètrica ja tria la fase corresponent (p. ex. «Truges» mira les Mares).</div>
+    </div>
+  );
+}
+
 function PantallaExportacio({ data, onLogout }) {
   const [filtFases, setFiltFases] = useState(["transicio", "preengreix", "engreix", "mares"]);
   const [filtEstat, setFiltEstat] = useState("tots");
   const [filtTipus, setFiltTipus] = useState(["resum", "entrades", "sortides", "baixes", "tractaments"]);
   const [preview, setPreview] = useState(false);
+  const [grafics, setGrafics] = useState(false);
   const [dataIni, setDataIni] = useState("");
   const [dataFi, setDataFi] = useState("");
   const toggleFase = f => setFiltFases(v => v.includes(f) ? v.filter(x => x !== f) : [...v, f]);
@@ -467,6 +565,10 @@ function PantallaExportacio({ data, onLogout }) {
           ))}
         </div>
       </div>
+      <button onClick={() => setGrafics(v => !v)} style={{ width: "100%", padding: "11px", border: "1.5px solid " + (grafics ? "#1D9E75" : "#ddd"), borderRadius: 12, background: grafics ? "rgba(29,158,117,0.08)" : "transparent", fontSize: 13, fontWeight: 600, color: grafics ? "#1D9E75" : "#555", cursor: "pointer", marginBottom: 10 }}>
+        {grafics ? "▲ Amagar gràfics" : "📊 Veure gràfics i anàlisi"}
+      </button>
+      {grafics && <AnalisiExport data={data} filtEstat={filtEstat} dataIni={dataIni} dataFi={dataFi} />}
       <button onClick={() => setPreview(v => !v)} style={{ width: "100%", padding: "11px", border: "1.5px solid #ddd", borderRadius: 12, background: "transparent", fontSize: 13, color: "#555", cursor: "pointer", marginBottom: 10 }}>
         {preview ? "▲ Amagar previsualització" : "▼ Previsualitzar dades"}
       </button>
