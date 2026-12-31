@@ -406,6 +406,7 @@ function downloadCsv(csv, nom) {
 function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
   const [metrica, setMetrica] = useState("escorxadorPorcs");
   const [mesSel, setMesSel] = useState(null);
+  const [periode, setPeriode] = useState("mes");
   const ok = l => filtEstat === "tots" || (filtEstat === "obert" && l.estat === "obert") || (filtEstat === "tancat" && l.estat === "tancat");
   const dins = d => (!dataIni || (d && d >= dataIni)) && (!dataFi || (d && d <= dataFi));
   const grupGranja = nom => { const parts = String(nom || "").trim().split(/\s+/).filter(p => !/^gr\.?$/i.test(p)); return (parts[0] || nom || "").trim() || nom; };
@@ -428,16 +429,23 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
   const totKg = regs.reduce((s, r) => s + r.kg, 0);
   const pesMig = totCaps > 0 ? totKg / totCaps : 0;
 
+  const dilluns = s => { const [y, mo, da] = s.slice(0, 10).split("-").map(Number); const d = new Date(y, mo - 1, da); const wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); const p = n => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); };
+  const clauPeriode = s => { if (!s) return ""; if (periode === "dia") return s.slice(0, 10); if (periode === "setmana") return dilluns(s); if (periode === "any") return s.slice(0, 4); return s.slice(0, 7); };
+  const fmtMes = k => {
+    if (periode === "any") return k;
+    if (periode === "mes") { const [y, mo] = k.split("-"); return mo + "/" + y.slice(2); }
+    const [y, mo, da] = k.split("-"); return da + "/" + mo + (periode === "setmana" ? "" : "/" + y.slice(2));
+  };
   const mesos = {};
-  regs.forEach(r => { const k = (r.data || "").slice(0, 7); if (!k) return; (mesos[k] = mesos[k] || { caps: 0, kg: 0 }); mesos[k].caps += r.caps; mesos[k].kg += r.kg; });
+  regs.forEach(r => { const k = clauPeriode(r.data); if (!k) return; (mesos[k] = mesos[k] || { caps: 0, kg: 0 }); mesos[k].caps += r.caps; mesos[k].kg += r.kg; });
   const clausMes = Object.keys(mesos).sort();
   const maxCaps = Math.max(1, ...clausMes.map(k => mesos[k].caps));
+  const lblPeriode = { dia: "Per dia", setmana: "Per setmana", mes: "Per mes", any: "Per any" }[periode];
 
   const grups = {};
   regs.forEach(r => { grups[r.grup] = grups[r.grup] || { caps: 0, kg: 0 }; grups[r.grup].caps += r.caps; grups[r.grup].kg += r.kg; });
   const clausGrup = Object.keys(grups).sort((a, b) => grups[b].caps - grups[a].caps);
 
-  const fmtMes = k => { const [y, mo] = k.split("-"); return mo + "/" + y.slice(2); };
   const kpi = (lbl, val, color) => (
     <div style={{ flex: 1, background: "#0f172a", borderRadius: 12, padding: "11px 10px", textAlign: "center" }}>
       <div style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", marginBottom: 4 }}>{lbl}</div>
@@ -462,7 +470,14 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
           {kpi("Pes mig", (pesMig > 0 ? pesMig.toFixed(1) : "—") + " kg")}
         </div>
 
-        <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8 }}>Per mes (caps)</div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em" }}>{lblPeriode} (caps)</div>
+          <div style={{ display: "flex", gap: 4, background: "#eef2f7", borderRadius: 9, padding: 3 }}>
+            {[["dia", "Dies"], ["setmana", "Setm."], ["mes", "Mesos"], ["any", "Anys"]].map(([k, lbl]) => (
+              <button key={k} onClick={() => { setPeriode(k); setMesSel(null); }} style={{ border: "none", borderRadius: 7, padding: "5px 9px", background: periode === k ? "#fff" : "transparent", color: periode === k ? "#1D9E75" : "#64748b", fontSize: 11, fontWeight: periode === k ? 700 : 500, cursor: "pointer", boxShadow: periode === k ? "0 1px 2px rgba(0,0,0,0.1)" : "none" }}>{lbl}</button>
+            ))}
+          </div>
+        </div>
         <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 150, overflowX: "auto", padding: "0 2px", marginBottom: 6 }}>
           {clausMes.map(k => {
             const v = mesos[k]; const h = Math.round((v.caps / maxCaps) * 110); const sel = mesSel === k;
