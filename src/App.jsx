@@ -423,7 +423,7 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
   const regs = [];
   m.fases.forEach(f => (data[f] || []).forEach(g => g.lots.filter(ok).filter(l => m.lotFiltra ? m.lotFiltra(l) : true).forEach(l => {
     const arr = (m.font === "baixes" ? l.baixes : m.font === "entrades" ? l.entrades : l.sortides) || [];
-    arr.filter(x => dins(x.data)).filter(x => m.filtra ? m.filtra(x) : true).forEach(x => regs.push({ data: x.data, caps: x.caps || 0, kg: x.pesKg || 0, grup: grupGranja(g.nom) }));
+    arr.filter(x => dins(x.data)).filter(x => m.filtra ? m.filtra(x) : true).forEach(x => regs.push({ data: x.data, caps: x.caps || 0, kg: x.pesKg || 0, grup: grupGranja(g.nom), granja: g.nom, lot: l.nom || "—" }));
   })));
 
   const totCaps = regs.reduce((s, r) => s + r.caps, 0);
@@ -550,12 +550,49 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
         {mesSel && (() => {
           const v = mesos[mesSel] || { caps: 0, kg: 0 };
           const idx = clausMes.indexOf(mesSel);
+          const regsSel = regs.filter(r => clauPeriode(r.data) === mesSel);
+          const nOps = regsSel.length;
+          // Desglossament per granja i per lot dins del període
+          const perG = {}; regsSel.forEach(r => { perG[r.grup] = perG[r.grup] || { caps: 0, kg: 0 }; perG[r.grup].caps += r.caps; perG[r.grup].kg += r.kg; });
+          const perL = {}; regsSel.forEach(r => { const key = r.lot; perL[key] = perL[key] || { caps: 0, kg: 0, granja: r.granja }; perL[key].caps += r.caps; perL[key].kg += r.kg; });
+          const gKeys = Object.keys(perG).sort((a, b) => perG[b].caps - perG[a].caps);
+          const lKeys = Object.keys(perL).sort((a, b) => perL[b].caps - perL[a].caps);
+          // Variació respecte al període anterior (no buit)
+          let prevIdx = idx - 1; while (prevIdx >= 0 && (mesos[clausMes[prevIdx]] || {}).caps === undefined) prevIdx--;
+          const prevCaps = prevIdx >= 0 ? (mesos[clausMes[prevIdx]] || { caps: 0 }).caps : null;
+          const delta = (prevCaps !== null && !acumulat) ? v.caps - prevCaps : null;
+          const deltaPct = (delta !== null && prevCaps > 0) ? Math.round((delta / prevCaps) * 100) : null;
+          const pm = v.caps > 0 && v.kg > 0 ? (v.kg / v.caps).toFixed(1) : null;
           return (
-            <div style={{ background: `${m.color}12`, border: `1px solid ${m.color}44`, borderRadius: 10, padding: "9px 12px", marginBottom: 12, fontSize: 12, color: "#334155" }}>
-              <strong style={{ color: m.color }}>{fmtMes(mesSel)}</strong>
-              {acumulat
-                ? <> · acumulat: {idx >= 0 ? cum[idx].toLocaleString("ca-ES") : 0} caps · aquest període: {v.caps} caps</>
-                : <> · {v.caps} caps · {Math.round(v.kg).toLocaleString("ca-ES")} kg{v.caps > 0 && v.kg > 0 ? ` · ${(v.kg / v.caps).toFixed(1)} kg/cap` : ""}</>}
+            <div style={{ background: "#fff", border: `1.5px solid ${m.color}55`, borderRadius: 12, padding: "12px 14px", marginBottom: 12, fontSize: 12, color: "#334155" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                <strong style={{ color: m.color, fontSize: 14 }}>{fmtMes(mesSel)}</strong>
+                <span style={{ fontSize: 10, color: "#94a3b8" }}>{nOps} {nOps === 1 ? "operació" : "operacions"}</span>
+              </div>
+              <div style={{ display: "flex", gap: 8, marginBottom: acumulat || gKeys.length || lKeys.length ? 10 : 0, flexWrap: "wrap" }}>
+                <span style={{ background: `${m.color}15`, color: m.color, borderRadius: 7, padding: "4px 9px", fontWeight: 700 }}>{v.caps.toLocaleString("ca-ES")} caps</span>
+                {v.kg > 0 && <span style={{ background: "#f1f5f9", borderRadius: 7, padding: "4px 9px" }}>{Math.round(v.kg).toLocaleString("ca-ES")} kg</span>}
+                {pm && <span style={{ background: "#f1f5f9", borderRadius: 7, padding: "4px 9px" }}>{pm} kg/cap</span>}
+                {acumulat && idx >= 0 && <span style={{ background: "#f1f5f9", borderRadius: 7, padding: "4px 9px" }}>acumulat: {cum[idx].toLocaleString("ca-ES")}</span>}
+                {delta !== null && (
+                  <span style={{ background: delta > 0 ? "#dcfce7" : delta < 0 ? "#fee2e2" : "#f1f5f9", color: delta > 0 ? "#15803d" : delta < 0 ? "#b91c1c" : "#64748b", borderRadius: 7, padding: "4px 9px", fontWeight: 600 }}>
+                    {delta > 0 ? "▲" : delta < 0 ? "▼" : "="} {delta > 0 ? "+" : ""}{delta}{deltaPct !== null ? ` (${deltaPct > 0 ? "+" : ""}${deltaPct}%)` : ""} vs anterior
+                  </span>
+                )}
+              </div>
+              {gKeys.length > 1 && (
+                <div style={{ marginBottom: lKeys.length ? 8 : 0 }}>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 4 }}>Per granja</div>
+                  {gKeys.map(g => <div key={g} style={{ display: "flex", justifyContent: "space-between", padding: "2px 0" }}><span>{g}</span><span style={{ fontWeight: 600 }}>{perG[g].caps} caps{perG[g].kg > 0 ? ` · ${Math.round(perG[g].kg).toLocaleString("ca-ES")} kg` : ""}</span></div>)}
+                </div>
+              )}
+              {lKeys.length > 0 && (
+                <div>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 4 }}>Per lot</div>
+                  {lKeys.slice(0, 8).map(l => <div key={l} style={{ display: "flex", justifyContent: "space-between", padding: "2px 0", gap: 10 }}><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l}</span><span style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{perL[l].caps} caps{perL[l].kg > 0 ? ` · ${Math.round(perL[l].kg).toLocaleString("ca-ES")} kg` : ""}</span></div>)}
+                  {lKeys.length > 8 && <div style={{ fontSize: 10, color: "#94a3b8", marginTop: 2 }}>… i {lKeys.length - 8} lots més</div>}
+                </div>
+              )}
             </div>
           );
         })()}
