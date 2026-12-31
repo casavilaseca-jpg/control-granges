@@ -438,8 +438,23 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
   };
   const mesos = {};
   regs.forEach(r => { const k = clauPeriode(r.data); if (!k) return; (mesos[k] = mesos[k] || { caps: 0, kg: 0 }); mesos[k].caps += r.caps; mesos[k].kg += r.kg; });
-  const clausMes = Object.keys(mesos).sort();
-  const maxCaps = Math.max(1, ...clausMes.map(k => mesos[k].caps));
+  const presents = Object.keys(mesos).sort();
+  const seqPeriodes = (first, last) => {
+    const out = []; const p = n => String(n).padStart(2, "0");
+    if (periode === "any") { for (let y = +first; y <= +last; y++) out.push(String(y)); return out; }
+    if (periode === "mes") { let [y, mo] = first.split("-").map(Number); const [ly, lmo] = last.split("-").map(Number); while (y < ly || (y === ly && mo <= lmo)) { out.push(y + "-" + p(mo)); mo++; if (mo > 12) { mo = 1; y++; } } return out; }
+    const step = periode === "setmana" ? 7 : 1;
+    let [y, mo, da] = first.split("-").map(Number); const d = new Date(y, mo - 1, da);
+    const [ly, lmo, lda] = last.split("-").map(Number); const end = new Date(ly, lmo - 1, lda);
+    while (d <= end) { out.push(d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate())); d.setDate(d.getDate() + step); }
+    return out;
+  };
+  // Si hi ha rang de dates, estenem l'eix fins als extrems del rang
+  const primera = dataIni ? clauPeriode(dataIni) : presents[0];
+  const ultima = dataFi ? clauPeriode(dataFi) : presents[presents.length - 1];
+  const clausMes = presents.length ? seqPeriodes(primera, ultima) : [];
+  const maxCaps = Math.max(1, ...clausMes.map(k => (mesos[k] || {}).caps || 0));
+  const stepLbl = Math.max(1, Math.ceil(clausMes.length / 14));
   const lblPeriode = { dia: "Per dia", setmana: "Per setmana", mes: "Per mes", any: "Per any" }[periode];
 
   const grups = {};
@@ -479,13 +494,14 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 150, overflowX: "auto", padding: "0 2px", marginBottom: 6 }}>
-          {clausMes.map(k => {
-            const v = mesos[k]; const h = Math.round((v.caps / maxCaps) * 110); const sel = mesSel === k;
+          {clausMes.map((k, i) => {
+            const v = mesos[k] || { caps: 0, kg: 0 }; const h = Math.round((v.caps / maxCaps) * 110); const sel = mesSel === k;
+            const buit = v.caps === 0; const mostraLbl = sel || i % stepLbl === 0;
             return (
-              <div key={k} onClick={() => setMesSel(sel ? null : k)} style={{ display: "flex", flexDirection: "column", alignItems: "center", cursor: "pointer", minWidth: 34, flexShrink: 0 }}>
-                <div style={{ fontSize: 10, fontWeight: 700, color: sel ? m.color : "#94a3b8", marginBottom: 3 }}>{v.caps}</div>
-                <div style={{ width: 22, height: Math.max(3, h), background: sel ? m.color : m.color + "99", borderRadius: "5px 5px 0 0" }} />
-                <div style={{ fontSize: 9, color: sel ? m.color : "#94a3b8", marginTop: 4, fontWeight: sel ? 700 : 400 }}>{fmtMes(k)}</div>
+              <div key={k} onClick={() => { if (!buit) setMesSel(sel ? null : k); }} style={{ display: "flex", flexDirection: "column", alignItems: "center", cursor: buit ? "default" : "pointer", minWidth: 20, flexShrink: 0 }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: sel ? m.color : "#94a3b8", marginBottom: 3, height: 13 }}>{buit ? "" : v.caps}</div>
+                <div style={{ width: 18, height: buit ? 2 : Math.max(3, h), background: buit ? "#e2e8f0" : (sel ? m.color : m.color + "99"), borderRadius: "5px 5px 0 0" }} />
+                <div style={{ fontSize: 9, color: sel ? m.color : "#94a3b8", marginTop: 4, fontWeight: sel ? 700 : 400, height: 11, whiteSpace: "nowrap" }}>{mostraLbl ? fmtMes(k) : ""}</div>
               </div>
             );
           })}
