@@ -1088,6 +1088,7 @@ function PantallaTracabilitat({ data, onLotClick }) {
     (data[f] || []).flatMap(g => g.lots.map(l => ({ ...l, fase: f, granjaNom: g.nom, granjaId: g.id })))
   );
   const lotById = Object.fromEntries(totsLots.map(l => [l.id, l]));
+  const gmdRefPerFase = {}; ["transicio", "preengreix", "engreix", "mares"].forEach(f => { gmdRefPerFase[f] = gmdRefDeFase(data, f); });
 
   const lotsPerFase = {
     desmamats: (data.desmamats || []),
@@ -1176,6 +1177,7 @@ function PantallaTracabilitat({ data, onLotClick }) {
                     const b = bdg(l.estat);
                     const faseFill = fills[0] ? FASES[fills[0].fase] : null;
                     const hi = enTr(l.id) && selId;
+                    const estW = st.psm == null ? pesEstimatLot(l, gmdRefPerFase[l.fase]) : null;
                     return (
                       <div key={l.id} ref={esAncora(f, l.id) ? primerTraçaRef : null} onClick={() => setSelId(selId === l.id ? null : l.id)} style={{ background: hi ? info.bgLight : "#fff", borderRadius: 12, padding: "10px 12px", marginBottom: 8, border: `${hi ? 2 : 1.5}px solid ${hi ? info.color : (l.estat === "obert" ? info.color + "55" : "#e2e8f0")}`, boxShadow: hi ? `0 0 0 2px ${info.color}22` : "var(--shadow-sm)", opacity: opac(l.id), cursor: "pointer" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 3 }}>
@@ -1184,6 +1186,9 @@ function PantallaTracabilitat({ data, onLotClick }) {
                         </div>
                         <div style={{ fontSize: 10, color: "#888", marginBottom: 4 }}>{l.granjaNom}</div>
                         <div style={{ fontSize: 11, color: "#555" }}>{st.cap} caps · {st.tB} baixes</div>
+                        {st.psm != null
+                          ? <div style={{ fontSize: 10, color: info.colorDark, marginTop: 3, fontWeight: 600 }}>⚖️ Pes mig sortida: {st.psm} kg{st.tCS ? ` · ${st.tCS} venuts` : ""}</div>
+                          : estW && <div style={{ fontSize: 10, color: "#94a3b8", marginTop: 3 }}>⚖️ Pes est.: {estW.perPorc.toFixed(1)} kg/cap</div>}
                         {pare && <div style={{ fontSize: 10, color: "#aaa", marginTop: 4 }}>← {pare.nom}</div>}
                         {fills.length > 0 && <div style={{ fontSize: 10, color: faseFill?.color || "#888", marginTop: 2, fontWeight: 600 }}>→ {fills.map(c => c.nom).join(", ")}</div>}
                         {selId === l.id && onLotClick && (
