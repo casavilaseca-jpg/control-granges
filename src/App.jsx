@@ -403,11 +403,12 @@ function downloadCsv(csv, nom) {
 }
 
 // ── Exportació ─────────────────────────────────────────────────────────────
-function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
+function AnalisiExport({ data, filtEstat, dataIni, dataFi, onObrirLot }) {
   const [metrica, setMetrica] = useState("escorxadorPorcs");
   const [mesSel, setMesSel] = useState(null);
   const [periode, setPeriode] = useState("mes");
   const [acumulat, setAcumulat] = useState(false);
+  const [granjaExp, setGranjaExp] = useState(null);
   const ok = l => filtEstat === "tots" || (filtEstat === "obert" && l.estat === "obert") || (filtEstat === "tancat" && l.estat === "tancat");
   const dins = d => (!dataIni || (d && d >= dataIni)) && (!dataFi || (d && d <= dataFi));
   const grupGranja = nom => { const parts = String(nom || "").trim().split(/\s+/).filter(p => !/^gr\.?$/i.test(p)); return (parts[0] || nom || "").trim() || nom; };
@@ -423,7 +424,7 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
   const regs = [];
   m.fases.forEach(f => (data[f] || []).forEach(g => g.lots.filter(ok).filter(l => m.lotFiltra ? m.lotFiltra(l) : true).forEach(l => {
     const arr = (m.font === "baixes" ? l.baixes : m.font === "entrades" ? l.entrades : l.sortides) || [];
-    arr.filter(x => dins(x.data)).filter(x => m.filtra ? m.filtra(x) : true).forEach(x => regs.push({ data: x.data, caps: x.caps || 0, kg: x.pesKg || 0, grup: grupGranja(g.nom), granja: g.nom, lot: l.nom || "—" }));
+    arr.filter(x => dins(x.data)).filter(x => m.filtra ? m.filtra(x) : true).forEach(x => regs.push({ data: x.data, caps: x.caps || 0, kg: x.pesKg || 0, grup: grupGranja(g.nom), granja: g.nom, granjaId: g.id, lot: l.nom || "—", lotId: l.id, fase: f }));
   })));
 
   const totCaps = regs.reduce((s, r) => s + r.caps, 0);
@@ -552,11 +553,15 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
           const idx = clausMes.indexOf(mesSel);
           const regsSel = regs.filter(r => clauPeriode(r.data) === mesSel);
           const nOps = regsSel.length;
-          // Desglossament per granja i per lot dins del període
-          const perG = {}; regsSel.forEach(r => { perG[r.grup] = perG[r.grup] || { caps: 0, kg: 0 }; perG[r.grup].caps += r.caps; perG[r.grup].kg += r.kg; });
-          const perL = {}; regsSel.forEach(r => { const key = r.lot; perL[key] = perL[key] || { caps: 0, kg: 0, granja: r.granja }; perL[key].caps += r.caps; perL[key].kg += r.kg; });
+          // Desglossament desplegable: granja → lots
+          const perG = {};
+          regsSel.forEach(r => {
+            const o = perG[r.granjaId] = perG[r.granjaId] || { nom: r.granja, caps: 0, kg: 0, lots: {} };
+            o.caps += r.caps; o.kg += r.kg;
+            const lo = o.lots[r.lotId] = o.lots[r.lotId] || { nom: r.lot, fase: r.fase, caps: 0, kg: 0 };
+            lo.caps += r.caps; lo.kg += r.kg;
+          });
           const gKeys = Object.keys(perG).sort((a, b) => perG[b].caps - perG[a].caps);
-          const lKeys = Object.keys(perL).sort((a, b) => perL[b].caps - perL[a].caps);
           // Variació respecte al període anterior (no buit)
           let prevIdx = idx - 1; while (prevIdx >= 0 && (mesos[clausMes[prevIdx]] || {}).caps === undefined) prevIdx--;
           const prevCaps = prevIdx >= 0 ? (mesos[clausMes[prevIdx]] || { caps: 0 }).caps : null;
@@ -580,17 +585,40 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
                   </span>
                 )}
               </div>
-              {gKeys.length > 1 && (
-                <div style={{ marginBottom: lKeys.length ? 8 : 0 }}>
-                  <div style={{ fontSize: 10, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 4 }}>Per granja</div>
-                  {gKeys.map(g => <div key={g} style={{ display: "flex", justifyContent: "space-between", padding: "2px 0" }}><span>{g}</span><span style={{ fontWeight: 600 }}>{perG[g].caps} caps{perG[g].kg > 0 ? ` · ${Math.round(perG[g].kg).toLocaleString("ca-ES")} kg` : ""}</span></div>)}
-                </div>
-              )}
-              {lKeys.length > 0 && (
+              {gKeys.length > 0 && (
                 <div>
-                  <div style={{ fontSize: 10, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 4 }}>Per lot</div>
-                  {lKeys.slice(0, 8).map(l => <div key={l} style={{ display: "flex", justifyContent: "space-between", padding: "2px 0", gap: 10 }}><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l}</span><span style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{perL[l].caps} caps{perL[l].kg > 0 ? ` · ${Math.round(perL[l].kg).toLocaleString("ca-ES")} kg` : ""}</span></div>)}
-                  {lKeys.length > 8 && <div style={{ fontSize: 10, color: "#94a3b8", marginTop: 2 }}>… i {lKeys.length - 8} lots més</div>}
+                  <div style={{ fontSize: 10, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 6 }}>Granja › lot (toca per desplegar)</div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {gKeys.map(gid => {
+                      const g = perG[gid]; const obert = granjaExp === gid;
+                      const lKeys = Object.keys(g.lots).sort((a, b) => g.lots[b].caps - g.lots[a].caps);
+                      return (
+                        <div key={gid} style={{ border: "1px solid #eef2f7", borderRadius: 10, overflow: "hidden" }}>
+                          <div onClick={() => setGranjaExp(obert ? null : gid)} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 11px", background: obert ? `${m.color}0d` : "#fafbfc", cursor: "pointer" }}>
+                            <span style={{ fontSize: 10, color: "#94a3b8", width: 10 }}>{obert ? "▾" : "▸"}</span>
+                            <span style={{ flex: 1, fontWeight: 600 }}>{g.nom}</span>
+                            <span style={{ fontWeight: 700, color: m.color }}>{g.caps} caps</span>
+                            {g.kg > 0 && <span style={{ fontSize: 11, color: "#94a3b8" }}>{Math.round(g.kg).toLocaleString("ca-ES")} kg</span>}
+                          </div>
+                          {obert && (
+                            <div style={{ padding: "4px 6px 6px" }}>
+                              {lKeys.map(lid => {
+                                const l = g.lots[lid];
+                                return (
+                                  <div key={lid} onClick={() => onObrirLot && onObrirLot(l.fase, gid, lid)} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 8px", borderRadius: 8, cursor: onObrirLot ? "pointer" : "default" }}>
+                                    <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nom}</span>
+                                    <span style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{l.caps} caps{l.kg > 0 ? ` · ${Math.round(l.kg).toLocaleString("ca-ES")} kg` : ""}</span>
+                                    {onObrirLot && <span style={{ color: m.color, fontWeight: 700 }}>›</span>}
+                                  </div>
+                                );
+                              })}
+                              {onObrirLot && <div style={{ fontSize: 10, color: "#94a3b8", padding: "2px 8px 0" }}>Toca un lot per obrir-ne la fitxa.</div>}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -615,7 +643,7 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi }) {
   );
 }
 
-function PantallaExportacio({ data, onLogout }) {
+function PantallaExportacio({ data, onLogout, onObrirLot }) {
   const [filtFases, setFiltFases] = useState(["transicio", "preengreix", "engreix", "mares"]);
   const [filtEstat, setFiltEstat] = useState("tots");
   const [filtTipus, setFiltTipus] = useState(["resum", "entrades", "sortides", "baixes", "tractaments"]);
@@ -683,7 +711,7 @@ function PantallaExportacio({ data, onLogout }) {
       <button onClick={() => setGrafics(v => !v)} style={{ width: "100%", padding: "11px", border: "1.5px solid " + (grafics ? "#1D9E75" : "#ddd"), borderRadius: 12, background: grafics ? "rgba(29,158,117,0.08)" : "transparent", fontSize: 13, fontWeight: 600, color: grafics ? "#1D9E75" : "#555", cursor: "pointer", marginBottom: 10 }}>
         {grafics ? "▲ Amagar gràfics" : "📊 Veure gràfics i anàlisi"}
       </button>
-      {grafics && <AnalisiExport data={data} filtEstat={filtEstat} dataIni={dataIni} dataFi={dataFi} />}
+      {grafics && <AnalisiExport data={data} filtEstat={filtEstat} dataIni={dataIni} dataFi={dataFi} onObrirLot={onObrirLot} />}
       <button onClick={() => setPreview(v => !v)} style={{ width: "100%", padding: "11px", border: "1.5px solid #ddd", borderRadius: 12, background: "transparent", fontSize: 13, color: "#555", cursor: "pointer", marginBottom: 10 }}>
         {preview ? "▲ Amagar previsualització" : "▼ Previsualitzar dades"}
       </button>
@@ -3076,7 +3104,7 @@ function AppInterna() {
         {nav === "lots" && !lotId && fase !== "desmamats" && <LlistaLots />}
         {nav === "lots" && !lotId && fase === "desmamats" && <PantallaDesmamats registres={data.desmamats || []} grangesTransicio={data.transicio || []} onGuardar={handleGuardarDesmamats} onCrearLot={handleCrearLotFromDesmamats} toast={toast} explotacionsMares={(data.explotacions || []).filter(e => e.te_mares)} />}
         {nav === "lots" && lotId && fase !== "desmamats" && <LotDetall />}
-        {nav === "exportacio" && <PantallaExportacio data={data} onLogout={() => supabase.auth.signOut()} />}
+        {nav === "exportacio" && <PantallaExportacio data={data} onLogout={() => supabase.auth.signOut()} onObrirLot={(f, gid, lid) => { if (f) setFase(f); if (gid) { setGranjaId(gid); setLotId(lid || null); setTabLot("resum"); } setNav("lots"); }} />}
         {nav === "tracabilitat" && <PantallaTracabilitat data={data} onLotClick={(f, gid, lid) => { if (f) setFase(f); if (gid) { setGranjaId(gid); setLotId(lid || null); setTabLot("resum"); } setNav("lots"); }} />}
         {nav === "sip" && <PantallaSIP data={data} toast={toast} />}
         {nav === "config" && <PantallaConfig explotacions={data.explotacions || []} onSave={handleGuardarExplotacio} onDelete={handleEliminarExplotacio} onCrearUsuari={handleCrearUsuari} esAdmin={esAdmin} />}
