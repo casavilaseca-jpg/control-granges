@@ -409,6 +409,7 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi, onObrirLot }) {
   const [periode, setPeriode] = useState("mes");
   const [acumulat, setAcumulat] = useState(false);
   const [granjaExp, setGranjaExp] = useState(null);
+  const [pesObjectiu, setPesObjectiu] = useState(120);
   const ok = l => filtEstat === "tots" || (filtEstat === "obert" && l.estat === "obert") || (filtEstat === "tancat" && l.estat === "tancat");
   const dins = d => (!dataIni || (d && d >= dataIni)) && (!dataFi || (d && d <= dataFi));
   const grupGranja = nom => { const parts = String(nom || "").trim().split(/\s+/).filter(p => !/^gr\.?$/i.test(p)); return (parts[0] || nom || "").trim() || nom; };
@@ -638,6 +639,63 @@ function AnalisiExport({ data, filtEstat, dataIni, dataFi, onObrirLot }) {
           </div>
         </>)}
       </>)}
+
+      {(() => {
+        const gmdEng = gmdRefDeFase(data, "engreix");
+        const ready = (data.engreix || []).flatMap(g => g.lots.filter(l => l.estat === "obert").map(l => ({ l, g })))
+          .map(({ l, g }) => {
+            const st = calcStats(l);
+            if (st.cap <= 0) return null;
+            const est = pesEstimatLot(l, gmdEng);
+            const pes = est ? est.perPorc : null;
+            const gmd = est ? est.gmd : null;
+            const pct = pes ? pes / pesObjectiu : 0;
+            const dies = (pes != null && pes >= pesObjectiu) ? 0 : (pes != null && gmd > 0 ? Math.ceil((pesObjectiu - pes) / (gmd / 1000)) : null);
+            return { id: l.id, nom: l.nom, granja: g.nom, granjaId: g.id, caps: st.cap, pes, gmd, pct, dies, kg: pes != null ? Math.round(pes * st.cap) : null, font: est ? est.font : null };
+          }).filter(Boolean).sort((a, b) => (b.pct || 0) - (a.pct || 0));
+        const colFor = p => p >= 1 ? "#1D9E75" : p >= 0.9 ? "#f59e0b" : "#94a3b8";
+        const etaTxt = d => d == null ? "—" : d === 0 ? "a punt ✓" : d <= 14 ? `~${d} dies` : `~${Math.round(d / 7)} setm.`;
+        return (
+          <div style={{ marginTop: 18, paddingTop: 16, borderTop: "1px solid #e2e8f0" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4, gap: 8, flexWrap: "wrap" }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#334155" }}>🥓 Lots a punt per escorxador</div>
+              <label style={{ fontSize: 11, color: "#64748b", display: "flex", alignItems: "center", gap: 6 }}>
+                Pes objectiu
+                <input type="number" inputMode="numeric" value={pesObjectiu} onChange={e => setPesObjectiu(Math.max(1, parseInt(e.target.value) || 0))} style={{ width: 56, padding: "5px 7px", border: "1.5px solid #e0e0e0", borderRadius: 8, fontSize: 12, textAlign: "right", color: "#0f172a", background: "#fff" }} /> kg
+              </label>
+            </div>
+            <div style={{ fontSize: 11, color: "#94a3b8", marginBottom: 10 }}>Lots d'engreix oberts, ordenats per proximitat al pes de venda (pes estimat avui).</div>
+            {ready.length === 0 ? (
+              <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 13, padding: "16px 0" }}>Cap lot d'engreix obert amb animals.</div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {ready.map(r => {
+                  const col = colFor(r.pct); const w = Math.min(100, Math.round((r.pct || 0) * 100));
+                  return (
+                    <div key={r.id} onClick={() => onObrirLot && onObrirLot("engreix", r.granjaId, r.id)} style={{ background: "#fff", border: "1px solid #eef2f7", borderRadius: 12, padding: "10px 12px", cursor: onObrirLot ? "pointer" : "default" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.nom}</div>
+                          <div style={{ fontSize: 11, color: "#94a3b8" }}>{r.granja} · {r.caps} caps{r.kg != null ? ` · ~${r.kg.toLocaleString("ca-ES")} kg tot.` : ""}</div>
+                        </div>
+                        <div style={{ textAlign: "right" }}>
+                          <div style={{ fontSize: 14, fontWeight: 700, color: col }}>{r.pes != null ? r.pes.toFixed(1) + " kg" : "—"}</div>
+                          <div style={{ fontSize: 11, fontWeight: 600, color: col }}>{etaTxt(r.dies)}</div>
+                        </div>
+                      </div>
+                      <div style={{ height: 7, background: "#f1f5f9", borderRadius: 5, overflow: "hidden" }}>
+                        <div style={{ width: w + "%", height: "100%", background: col, borderRadius: 5 }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div style={{ fontSize: 10, color: "#cbd5e1", marginTop: 8 }}>Pes estimat = pes d'entrada + GMD × dies. Dies fins a l'objectiu segons el GMD del lot (real &gt; teòric &gt; mitjana de la fase).</div>
+          </div>
+        );
+      })()}
+
       <div style={{ fontSize: 11, color: "#aaa", marginTop: 12 }}>Els gràfics fan servir el filtre d'estat i el rang de dates. La mètrica ja tria la fase corresponent (p. ex. «Truges» mira les Mares).</div>
     </div>
   );
